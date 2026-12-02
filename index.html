@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Color Mixing Rate Analyzer · MIS</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Inter, "Segoe UI", Arial, sans-serif; background: #EEF3F9; color: #1E2A3A; }
+  header { background: #16325C; color: #fff; padding: 14px 24px; border-bottom: 5px solid #F28C28; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 26px; } header span { opacity: .85; }
+  main { display: grid; grid-template-columns: minmax(320px, 1fr) 440px; gap: 20px; padding: 20px; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+  .card { background: #fff; border-radius: 16px; padding: 16px 18px; border: 2px solid #D5DEEA; margin-bottom: 14px; }
+  h2 { margin: 0 0 10px; font-size: 19px; color: #16325C; }
+  h3 { margin: 12px 0 6px; font-size: 16px; color: #16325C; }
+  .stage { position: relative; background: #0E1A2C; border-radius: 16px; overflow: hidden; }
+  #view { display: block; width: 100%; height: auto; cursor: crosshair; touch-action: none; }
+  .stage .hint { position: absolute; inset: 0; display: grid; place-items: center; color: #9fb3cc; text-align: center; padding: 30px; pointer-events: none; }
+  button, .filebtn { font: inherit; font-weight: 700; padding: 9px 14px; border: 0; border-radius: 999px; background: #0FA3B1; color: #fff; cursor: pointer; display: inline-block; }
+  button.sec, .filebtn.sec { background: #fff; color: #16325C; border: 2px solid #16325C; }
+  button.org { background: #F28C28; } button.red { background: #E5484D; } button.on { outline: 3px solid #16325C; outline-offset: 2px; }
+  button.sm { padding: 5px 10px; font-size: 13px; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  input[type=file] { display: none; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+  .step { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-top: 2px solid #f0f3f8; }
+  .step:first-of-type { border-top: 0; }
+  .step .n { flex: none; width: 30px; height: 30px; border-radius: 9px; background: #D5DEEA; color: #fff; display: grid; place-items: center; font-weight: 800; }
+  .step.done .n { background: #2BB673; } .step.cur .n { background: #F28C28; }
+  .step b { display: block; } .step small { color: #55657A; }
+  .step > div { flex: 1; min-width: 0; }
+  label.f { font-weight: 700; font-size: 14px; color: #55657A; }
+  input[type=number], input[type=text], select { width: 80px; font: inherit; padding: 5px 8px; border-radius: 8px; border: 2px solid #D5DEEA; background: #fff; }
+  input[type=text] { width: 130px; } select { width: auto; }
+  input[type=range] { width: 100%; }
+  #status { margin: 10px 0 0; font-weight: 700; color: #55657A; }
+  .big { font-size: 30px; font-weight: 800; color: #16325C; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 8px 0; }
+  .stat { background: #F4F7FB; border-radius: 12px; padding: 8px 10px; }
+  .stat b { display: block; font-size: 20px; color: #16325C; } .stat span { font-size: 12px; color: #55657A; font-weight: 700; }
+  canvas.plot { width: 100%; height: auto; background: #fbfcfe; border-radius: 12px; border: 1px solid #E3E9F1; margin-top: 8px; }
+  .tbl { max-height: 220px; overflow: auto; font-size: 13px; margin-top: 8px; }
+  .tbl table { border-collapse: collapse; width: 100%; }
+  .tbl td, .tbl th { border-bottom: 1px solid #E3E9F1; padding: 3px 6px; text-align: right; }
+  .tbl th { position: sticky; top: 0; background: #fff; }
+  .tbl td:first-child, .tbl th:first-child { text-align: left; }
+  .note { font-size: 14px; color: #55657A; }
+  .sci { background: #FFF6EC; border: 2px solid #F8D4AE; border-radius: 12px; padding: 10px 12px; font-size: 14px; color: #6B4A22; margin-top: 10px; }
+  .swatch { width: 26px; height: 26px; border-radius: 50%; border: 2px solid #ccc; display: inline-block; }
+  .pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 800; color: #fff; }
+  #strip { width: 100%; height: auto; border-radius: 10px; border: 1px solid #E3E9F1; margin-top: 8px; background: #fff; }
+</style>
+</head>
+<body>
+<header><h1>🎨 Color Mixing Rate Analyzer</h1><span>Project 04 · How fast does colour become uniform? · MIS Science + ICT</span></header>
+<main>
+  <section>
+    <div class="stage">
+      <canvas id="view" width="640" height="480"></canvas>
+      <div class="hint" id="hint">Load a video of a cup after a drop of food colouring,<br>use the webcam, or press “Sample: slow stirring”.</div>
+    </div>
+    <video id="video" playsinline muted preload="auto" style="display:none"></video>
+    <div class="row">
+      <button class="sec" id="prev" disabled>◀ frame</button>
+      <button class="sec" id="next" disabled>frame ▶</button>
+      <span id="tlabel" style="font-weight:800;min-width:110px">t = 0.000 s</span>
+    </div>
+    <input type="range" id="seek" min="0" max="1000" value="0" disabled>
+    <p id="status">Step 1: load a video or start the webcam.</p>
+    <div class="card" style="margin-top:14px">
+      <h2>📈 Colour difference between regions</h2>
+      <div class="stats">
+        <div class="stat"><span>Mixing time</span><b id="mixOut">—</b></div>
+        <div class="stat"><span>Biggest difference</span><b id="startOut">—</b></div>
+        <div class="stat"><span>Final difference</span><b id="endOut">—</b></div>
+        <div class="stat"><span>Regions used</span><b id="regOut">0</b></div>
+      </div>
+      <canvas class="plot" id="plot" width="900" height="380"></canvas>
+      <div class="note">The dark line shows how different the regions look from each other (average colour distance, in RGB units); the light line is the raw reading before spikes are removed. Red dashed line = uniformity threshold. Green line = the colour stayed below the threshold for the whole “hold” time: mixing time.</div>
+      <h3>Colour of each region over time</h3>
+      <canvas id="strip" width="900" height="160"></canvas>
+      <div class="row"><button class="sec" id="csvBtn" disabled>⬇ This trial (CSV)</button></div>
+    </div>
+  </section>
+  <section>
+    <div class="card">
+      <h2>🎬 Steps</h2>
+      <div class="step cur" id="s1"><span class="n">1</span><div><b>Load a video or start the webcam</b><small>Fixed camera, white background, same lighting for every trial.</small>
+        <div class="row" style="margin-top:6px"><label class="filebtn">📂 Load video<input type="file" id="file" accept="video/*"></label><button class="sec" id="camBtn">📷 Webcam</button></div>
+        <div class="row"><button class="sec sm" id="sampleS">Sample: slow stirring</button><button class="sec sm" id="sampleF">Sample: fast stirring</button></div>
+        <div class="row"><label class="f">Frames per second</label><input type="number" id="fps" value="30" min="5" max="480"></div></div></div>
+      <div class="step" id="s2"><span class="n">2</span><div><b>Place the sample regions</b><small>Click to add 4–8 small squares spread through the water, away from glare and the stir stick. Click a square again to remove it.</small>
+        <div class="row" style="margin-top:6px"><button class="sec" id="regBtn" disabled>➕ Add regions</button><button class="sec sm" id="regClr" disabled>Clear</button><label class="f">Size</label><input type="range" id="rsize" min="4" max="30" value="12" style="width:100px"></div></div></div>
+      <div class="step" id="s3"><span class="n">3</span><div><b>Mask glare (optional)</b><small>Drag boxes over shiny reflections. Masked pixels are ignored.</small>
+        <div class="row" style="margin-top:6px"><button class="sec" id="maskBtn" disabled>🩹 Mask glare</button><button class="sec sm" id="maskClr" disabled>Clear masks</button></div></div></div>
+      <div class="step" id="s4"><span class="n">4</span><div><b>Set the start and analyse</b><small>Go to the frame when the drop touches the water and press Set start. Then Analyse.</small>
+        <div class="row" style="margin-top:6px"><button class="sec" id="t0Btn" disabled>⏱ Set start (t = 0)</button><span id="t0Out" class="note">start: 0.00 s</span></div>
+        <div class="row"><button class="org" id="runBtn" disabled>▶ Analyse</button><button class="red" id="stopBtn" disabled>■ Stop</button><label class="f">every</label><input type="number" id="dt" value="0.1" min="0.03" step="0.05" style="width:65px"><label class="f">s</label></div></div></div>
+      <div class="step" id="s5"><span class="n">5</span><div><b>Choose the uniformity rule</b><small>Uniform = the difference stays below the threshold for the hold time.</small>
+        <div class="row" style="margin-top:6px"><label class="f">Threshold</label><input type="number" id="thr" value="8" min="0.5" step="0.5" style="width:70px"><label class="f">Hold</label><input type="number" id="hold" value="1.5" min="0" step="0.5" style="width:70px"><label class="f">s</label></div>
+        <div class="row"><label class="f"><input type="checkbox" id="med" checked> Ignore brief spikes (stir stick passing, a bubble) with a running median of 5 readings</label></div></div></div>
+      <div class="step" id="s6"><span class="n">6</span><div><b>Save the trial</b><small>Label it with the stirring speed. Repeat each speed at least 3 times.</small>
+        <div class="row" style="margin-top:6px"><input type="text" id="label" value="slow"><button id="saveBtn" disabled>💾 Save trial</button></div></div></div>
+    </div>
+    <div class="card">
+      <h2>⚖️ Compare stirring speeds</h2>
+      <canvas class="plot" id="bars" width="760" height="320"></canvas>
+      <div class="note" id="cmpNote">Error bars show ± 1 standard deviation between repeat trials.</div>
+      <div class="tbl" id="trialTbl"></div>
+      <div class="row"><button class="sec" id="sumBtn" disabled>⬇ All trials (CSV)</button><button class="sec sm" id="clrBtn">Clear trials</button></div>
+      <div class="sci"><b>Scientific note:</b> the result estimates <b>visual mixing in the selected regions</b>. It does not measure chemical reaction rates.</div>
+    </div>
+  </section>
+</main>
+<script>
+// ===== MIS computer-vision toolkit (shared by the Science + ICT projects) =====
+const $ = (id) => document.getElementById(id);
+const video = $('video'), view = $('view'), ctx = view.getContext('2d', { willReadFrequently: true });
+const SRC = { loaded: false, live: false, stream: null, busy: false };
+const status = (t) => $('status').innerHTML = t;
+const fps = () => Math.max(1, +$('fps').value || 30);
+const setStep = (n, total) => { for (let k = 1; k <= total; k++) { const e = $('s' + k); if (e) e.className = 'step ' + (k < n ? 'done' : k === n ? 'cur' : ''); } };
+const mean = (a) => a.length ? a.reduce((s, v) => s + v, 0) / a.length : NaN;
+const sd = (a) => { if (a.length < 2) return 0; const m = mean(a); return Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / (a.length - 1)); };
+const fmt = (v, d = 2) => (v === null || v === undefined || !isFinite(v)) ? '—' : (+v).toFixed(d);
+let overlay = () => {};            // each project draws its own marks on top of the frame
+let onLiveFrame = null;            // called for every webcam frame while live
+
+// ---------- video frames ----------
+function seekTo(t) {
+  // wait until the browser has really shown the new frame, not just finished seeking
+  return new Promise((res) => {
+    let ok = false; const finish = () => { if (!ok) { ok = true; res(); } };
+    if ('requestVideoFrameCallback' in video) video.requestVideoFrameCallback(() => finish());
+    const done = () => { video.removeEventListener('seeked', done); setTimeout(finish, 'requestVideoFrameCallback' in video ? 250 : 60); };
+    video.addEventListener('seeked', done); video.currentTime = Math.max(0, Math.min(video.duration - 0.0005, t));
+  });
+}
+const frameIdx = () => Math.round(video.currentTime * fps() - 0.5);
+const lastFrame = () => Math.floor(video.duration * fps()) - 1;
+const curT = () => SRC.live ? performance.now() / 1000 : video.currentTime;
+async function gotoFrame(i) { await seekTo((Math.max(0, i) + 0.5) / fps()); render(); }
+function grab() { ctx.drawImage(video, 0, 0, view.width, view.height); }
+function render() {
+  if (!SRC.loaded) return;
+  grab(); overlay();
+  if (!SRC.live) { $('tlabel').textContent = `t = ${video.currentTime.toFixed(3)} s`; $('seek').value = Math.round(video.currentTime / (video.duration || 1) * 1000); }
+  else $('tlabel').textContent = '● LIVE camera';
+}
+function fitView(w, h) { const s = Math.min(1, 960 / w); view.width = Math.round(w * s); view.height = Math.round(h * s); }
+function frameControls(on) { ['prev', 'next', 'seek'].forEach((k) => $(k).disabled = !on); }
+function loadSrc(src, f, ready) {
+  stopCam(); video.srcObject = null; video.src = src; if (f) $('fps').value = f;
+  video.onloadeddata = async () => {
+    fitView(video.videoWidth, video.videoHeight); SRC.loaded = true; SRC.live = false; $('hint').style.display = 'none';
+    frameControls(true); await gotoFrame(0); ready && ready();
+  };
+  video.onerror = () => status('⚠️ This video could not be opened. Try an MP4 file.');
+}
+function loadSample(file, f, ready) {
+  status('Loading the sample video…');
+  fetch(file).then((r) => { if (!r.ok) throw 0; return r.blob(); }).then((b) => loadSrc(URL.createObjectURL(b), f, ready))
+    .catch(() => status(`⚠️ ${file} was not found. Upload it next to index.html.`));
+}
+async function startCam(ready) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { status('⚠️ This browser cannot use the camera. Open the page in Chrome or Edge over https (GitHub Pages).'); return; }
+  try {
+    stopCam();
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    SRC.stream = stream; video.removeAttribute('src'); video.srcObject = stream; await video.play();
+    fitView(video.videoWidth || 640, video.videoHeight || 480); SRC.loaded = true; SRC.live = true; $('hint').style.display = 'none'; frameControls(false);
+    const loop = () => { if (!SRC.live) return; grab(); if (onLiveFrame) onLiveFrame(performance.now() / 1000); render(); requestAnimationFrame(loop); };
+    requestAnimationFrame(loop); ready && ready();
+  } catch (e) {
+    const m = { NotAllowedError: 'Camera permission was blocked. Click the camera icon in the address bar and choose Allow, then try again.',
+      NotFoundError: 'No camera was found. Plug in a webcam or use a video file.', NotReadableError: 'The camera is being used by another app (Teams, Zoom…). Close it and try again.' };
+    status('⚠️ ' + (m[e.name] || ('Camera error: ' + e.message)));
+  }
+}
+function stopCam() { if (SRC.stream) { SRC.stream.getTracks().forEach((t) => t.stop()); SRC.stream = null; } SRC.live = false; }
+function wireSource(ready) {
+  $('file').onchange = (e) => { const f = e.target.files[0]; if (f) loadSrc(URL.createObjectURL(f), null, ready); };
+  if ($('camBtn')) $('camBtn').onclick = () => startCam(ready);
+  $('prev').onclick = () => gotoFrame(frameIdx() - 1);
+  $('next').onclick = () => gotoFrame(frameIdx() + 1);
+  $('seek').oninput = (e) => seekTo(e.target.value / 1000 * video.duration).then(render);
+}
+
+// ---------- mouse on the video ----------
+const toPx = (ev) => { const r = view.getBoundingClientRect(); return [(ev.clientX - r.left) * view.width / r.width, (ev.clientY - r.top) * view.height / r.height]; };
+function avgColor(x, y, r = 3) {
+  const d = ctx.getImageData(Math.round(x) - r, Math.round(y) - r, 2 * r + 1, 2 * r + 1).data; let R = 0, G = 0, B = 0;
+  for (let i = 0; i < d.length; i += 4) { R += d[i]; G += d[i + 1]; B += d[i + 2]; }
+  const n = d.length / 4; return [R / n, G / n, B / n];
+}
+const rgb = (c) => `rgb(${c.map(Math.round).join(',')})`;
+
+// ---------- computer vision: find a coloured marker (centroid of matching pixels) ----------
+function findColor(col, tol, near, R = 80, img = null) {
+  const W = view.width, H = view.height; img = img || ctx.getImageData(0, 0, W, H).data;
+  const x0 = near ? Math.max(0, near[0] - R) : 0, x1 = near ? Math.min(W, near[0] + R) : W, y0 = near ? Math.max(0, near[1] - R) : 0, y1 = near ? Math.min(H, near[1] + R) : H;
+  let sx = 0, sy = 0, n = 0; const t2 = tol * tol;
+  for (let y = Math.floor(y0); y < y1; y++) for (let x = Math.floor(x0); x < x1; x++) {
+    const i = (y * W + x) * 4, dr = img[i] - col[0], dg = img[i + 1] - col[1], db = img[i + 2] - col[2];
+    if (dr * dr + dg * dg + db * db < t2) { sx += x; sy += y; n++; }
+  }
+  if (n < 6) return null;
+  const cx = sx / n, cy = sy / n;
+  if (cx < 8 || cy < 8 || cx > W - 8 || cy > H - 8) return null;   // marker half out of the picture
+  return [cx, cy, n];
+}
+
+// ---------- maths ----------
+function fitLine(xs, ys) {
+  const n = xs.length, mx = mean(xs), my = mean(ys); let sxy = 0, sxx = 0, syy = 0;
+  for (let i = 0; i < n; i++) { sxy += (xs[i] - mx) * (ys[i] - my); sxx += (xs[i] - mx) ** 2; syy += (ys[i] - my) ** 2; }
+  const m = sxx ? sxy / sxx : 0; return { m, b: my - m * mx, r2: (sxx && syy) ? (sxy * sxy) / (sxx * syy) : 0 };
+}
+
+// ---------- charts ----------
+// series: [{ pts: [[x, y], ...] (y may be null = gap), color, line, dots, width, dash }]
+function drawChart(c, o) {
+  const g = c.getContext('2d'), W = c.width, H = c.height, L = 78, Bm = 52, T = 46, Rm = 18;
+  g.clearRect(0, 0, W, H); g.font = 'bold 20px Inter, Arial'; g.fillStyle = '#55657A';
+  const all = o.series.flatMap((s) => s.pts.filter((p) => p[1] !== null && isFinite(p[1])));
+  (o.hlines || []).forEach((h) => all.push([NaN, h.y]));
+  if (!all.length) { g.fillText('No data yet', W / 2 - 60, H / 2); return; }
+  let xmin = o.xmin ?? Math.min(...all.map((p) => p[0]).filter(isFinite)), xmax = o.xmax ?? Math.max(...all.map((p) => p[0]).filter(isFinite));
+  let ymin = o.ymin ?? Math.min(...all.map((p) => p[1])), ymax = o.ymax ?? Math.max(...all.map((p) => p[1]));
+  if (o.zeroY !== false) { ymin = Math.min(0, ymin); ymax = Math.max(0, ymax); }
+  if (xmax === xmin) xmax = xmin + 1; if (ymax === ymin) ymax = ymin + 1;
+  const pad = (ymax - ymin) * 0.08; if (o.ymax === undefined) ymax += pad; if (o.ymin === undefined && ymin < 0) ymin -= pad;
+  const X = (x) => L + (x - xmin) / (xmax - xmin) * (W - L - Rm), Y = (y) => H - Bm - (y - ymin) / (ymax - ymin) * (H - Bm - T);
+  g.strokeStyle = '#DCE3EC'; g.lineWidth = 1;
+  for (let k = 0; k <= 5; k++) {
+    const v = ymin + (ymax - ymin) * k / 5; g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(W - Rm, Y(v)); g.stroke();
+    g.fillText(Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(Math.abs(ymax - ymin) < 5 ? 2 : 1), 6, Y(v) + 7);
+    const x = xmin + (xmax - xmin) * k / 5; g.fillText(Math.abs(xmax - xmin) < 5 ? x.toFixed(2) : x.toFixed(1), X(x) - 20, H - Bm + 28);
+  }
+  if (ymin < 0) { g.strokeStyle = '#9AA8BA'; g.beginPath(); g.moveTo(L, Y(0)); g.lineTo(W - Rm, Y(0)); g.stroke(); }
+  g.fillText(o.xlab || '', W - 16 - g.measureText(o.xlab || '').width, H - 4);
+  g.fillText(o.ylab || '', 6, 24);
+  (o.hlines || []).forEach((h) => { g.strokeStyle = h.color || '#E5484D'; g.setLineDash([10, 8]); g.lineWidth = 2; g.beginPath(); g.moveTo(L, Y(h.y)); g.lineTo(W - Rm, Y(h.y)); g.stroke(); g.setLineDash([]); if (h.label) { g.fillStyle = h.color || '#E5484D'; g.fillText(h.label, h.left ? L + 8 : W - Rm - g.measureText(h.label).width - 4, Y(h.y) - 8); } });
+  (o.vlines || []).forEach((v) => { g.strokeStyle = v.color || '#2BB673'; g.lineWidth = 3; g.beginPath(); g.moveTo(X(v.x), T); g.lineTo(X(v.x), H - Bm); g.stroke(); if (v.label) { g.fillStyle = v.color || '#2BB673'; g.fillText(v.label, X(v.x) + 6, T + 22); } });
+  o.series.forEach((s) => {
+    g.strokeStyle = s.color; g.fillStyle = s.color; g.lineWidth = s.width || 3; g.setLineDash(s.dash || []);
+    if (s.line) { g.beginPath(); let pen = false; s.pts.forEach(([x, y]) => { if (y === null || !isFinite(y)) { pen = false; return; } pen ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)); pen = true; }); g.stroke(); }
+    g.setLineDash([]);
+    if (s.dots) s.pts.forEach(([x, y]) => { if (y === null || !isFinite(y)) return; g.beginPath(); g.arc(X(x), Y(y), s.r || 4, 0, 7); g.fill(); });
+  });
+  if (o.legend) { let lx = Math.max(L + 10, 20 + g.measureText(o.ylab || '').width + 30); o.legend.forEach(([txt, col]) => { g.fillStyle = col; g.fillRect(lx, 8, 16, 16); g.fillStyle = '#334155'; g.fillText(txt, lx + 22, 23); lx += 34 + g.measureText(txt).width; }); }
+}
+// bar chart with optional error bars: bars [{label, value, err, color}]
+function drawBars(c, bars, ylab) {
+  const g = c.getContext('2d'), W = c.width, H = c.height, L = 78, Bm = 52, T = 46, Rm = 18;
+  g.clearRect(0, 0, W, H); g.font = 'bold 22px Inter, Arial'; g.fillStyle = '#55657A';
+  if (!bars.length) { g.fillText('Save trials to compare them here', W / 2 - 150, H / 2); return; }
+  const ymax = Math.max(...bars.map((b) => b.value + (b.err || 0))) * 1.15 || 1, Y = (v) => H - Bm - v / ymax * (H - Bm - T);
+  g.strokeStyle = '#DCE3EC'; for (let k = 0; k <= 5; k++) { const v = ymax * k / 5; g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(W - Rm, Y(v)); g.stroke(); g.fillText(v.toFixed(ymax < 5 ? 2 : 1), 6, Y(v) + 7); }
+  g.fillText(ylab, 6, 26);
+  const bw = (W - L - Rm) / bars.length;
+  bars.forEach((b, i) => {
+    const x = L + i * bw + bw * 0.2, w = bw * 0.6; g.fillStyle = b.color || '#0FA3B1'; g.fillRect(x, Y(b.value), w, Y(0) - Y(b.value));
+    if (b.err) { g.strokeStyle = '#16325C'; g.lineWidth = 3; const cx = x + w / 2; g.beginPath(); g.moveTo(cx, Y(b.value - b.err)); g.lineTo(cx, Y(b.value + b.err)); g.moveTo(cx - 12, Y(b.value + b.err)); g.lineTo(cx + 12, Y(b.value + b.err)); g.moveTo(cx - 12, Y(b.value - b.err)); g.lineTo(cx + 12, Y(b.value - b.err)); g.stroke(); }
+    g.fillStyle = '#16325C'; g.fillText(b.value.toFixed(2), x + w / 2 - 22, Y(b.value + (b.err || 0)) - 8);
+    g.fillStyle = '#55657A'; g.fillText(b.label, x + w / 2 - g.measureText(b.label).width / 2, H - Bm + 28);
+  });
+}
+function table(el, head, rows) { $(el).innerHTML = `<table><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr>${rows.map((r) => `<tr>${r.map((v) => `<td>${v}</td>`).join('')}</tr>`).join('')}</table>`; }
+function downloadCSV(name, head, rows) {
+  const csv = [head.join(','), ...rows.map((r) => r.map((v) => (v === null || v === undefined || (typeof v === 'number' && !isFinite(v))) ? '' : (typeof v === 'string' && v.includes(',') ? `"${v}"` : v)).join(','))].join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' })); a.download = name; a.click();
+}
+// ===== Project 04 · Color Mixing Rate Analyzer =====
+let mode = null, regions = [], masks = [], drag = null, t0 = 0, series = [], trials = [], stopFlag = false, liveT0 = 0, lastLive = -1;
+const STEPS = 6, PAL = ['#E5484D', '#0FA3B1', '#F28C28', '#7B5CD6', '#2BB673', '#16325C', '#D6409F', '#8D6E00'];
+const rs = () => +$('rsize').value;
+const masked = (x, y) => masks.some((m) => x >= m.x && x <= m.x + m.w && y >= m.y && y <= m.y + m.h);
+overlay = () => {
+  masks.forEach((m) => { ctx.fillStyle = 'rgba(229,72,77,.35)'; ctx.fillRect(m.x, m.y, m.w, m.h); ctx.strokeStyle = '#E5484D'; ctx.lineWidth = 2; ctx.strokeRect(m.x, m.y, m.w, m.h); });
+  regions.forEach((r, i) => { const s = rs(); ctx.strokeStyle = PAL[i % 8]; ctx.lineWidth = 3; ctx.strokeRect(r.x - s, r.y - s, 2 * s, 2 * s); ctx.fillStyle = PAL[i % 8]; ctx.font = 'bold 15px Arial'; ctx.fillText(i + 1, r.x + s + 3, r.y - s + 12); });
+};
+const ready = () => {
+  ['regBtn', 'regClr', 'maskBtn', 'maskClr', 't0Btn'].forEach((k) => $(k).disabled = false); t0 = 0; $('t0Out').textContent = 'start: 0.00 s'; series = []; show();
+  if (SRC.live) { $('t0Btn').disabled = true; $('t0Out').textContent = 'webcam: t = 0 when you press Analyse'; }
+  setStep(regions.length ? 4 : 2, STEPS); status(regions.length ? 'Video loaded. Your regions and masks are kept. Set the start, then ▶ Analyse.' : 'Step 2: press ➕ Add regions and click 4–8 points in the water.');
+  $('runBtn').disabled = regions.length < 2;
+};
+wireSource(ready);
+$('sampleS').onclick = () => { $('label').value = 'slow'; loadSample('sample_mix_slow.mp4', 30, ready); };
+$('sampleF').onclick = () => { $('label').value = 'fast'; loadSample('sample_mix_fast.mp4', 30, ready); };
+$('regBtn').onclick = () => { mode = mode === 'reg' ? null : 'reg'; $('regBtn').classList.toggle('on', mode === 'reg'); $('maskBtn').classList.remove('on'); status(mode ? '➕ Click in the water to add regions (click a region again to remove it). Press the button again when done.' : 'Regions set.'); };
+$('regClr').onclick = () => { regions = []; render(); $('runBtn').disabled = true; $('regOut').textContent = 0; };
+$('maskBtn').onclick = () => { mode = mode === 'mask' ? null : 'mask'; $('maskBtn').classList.toggle('on', mode === 'mask'); $('regBtn').classList.remove('on'); status(mode ? '🩹 Drag a box over each shiny reflection. Press the button again when done.' : 'Masks set.'); };
+$('maskClr').onclick = () => { masks = []; render(); };
+$('rsize').oninput = () => render();
+$('t0Btn').onclick = () => { t0 = video.currentTime; $('t0Out').textContent = `start: ${t0.toFixed(2)} s`; setStep(4, STEPS); status('⏱ Start set. Press ▶ Analyse.'); };
+view.addEventListener('pointerdown', (ev) => {
+  if (!SRC.loaded) return; const [x, y] = toPx(ev);
+  if (mode === 'reg') {
+    const s = rs(), hit = regions.findIndex((r) => Math.abs(r.x - x) <= s && Math.abs(r.y - y) <= s);
+    if (hit >= 0) regions.splice(hit, 1); else if (regions.length < 8) regions.push({ x, y }); else status('Maximum 8 regions.');
+    render(); $('regOut').textContent = regions.length; $('runBtn').disabled = regions.length < 2;
+    if (regions.length >= 2) setStep(3, STEPS);
+  } else if (mode === 'mask') { drag = { x0: x, y0: y }; masks.push({ x, y, w: 0, h: 0 }); view.setPointerCapture(ev.pointerId); }
+});
+view.addEventListener('pointermove', (ev) => { if (!drag) return; const [x, y] = toPx(ev); Object.assign(masks.at(-1), { x: Math.min(x, drag.x0), y: Math.min(y, drag.y0), w: Math.abs(x - drag.x0), h: Math.abs(y - drag.y0) }); render(); });
+view.addEventListener('pointerup', () => { if (!drag) return; drag = null; if (masks.at(-1).w < 3 || masks.at(-1).h < 3) masks.pop(); render(); });
+
+// ---------- computer vision: average colour of each region, then the spread between regions ----------
+function sampleRegions() {
+  const s = Math.round(rs()), img = ctx.getImageData(0, 0, view.width, view.height).data, W = view.width;
+  return regions.map((r) => {
+    let R = 0, G = 0, B = 0, n = 0;
+    for (let y = Math.round(r.y) - s; y <= Math.round(r.y) + s; y++) for (let x = Math.round(r.x) - s; x <= Math.round(r.x) + s; x++) {
+      if (x < 0 || y < 0 || x >= W || y >= view.height || masked(x, y)) continue; const i = (y * W + x) * 4; R += img[i]; G += img[i + 1]; B += img[i + 2]; n++;
+    }
+    return n ? [R / n, G / n, B / n] : null;
+  });
+}
+function spread(cols) {
+  const c = cols.filter(Boolean); if (c.length < 2) return null;
+  const m = [0, 1, 2].map((k) => mean(c.map((v) => v[k])));
+  return mean(c.map((v) => Math.hypot(v[0] - m[0], v[1] - m[1], v[2] - m[2])));
+}
+$('runBtn').onclick = async () => {
+  series = []; stopFlag = false; $('runBtn').disabled = true; $('stopBtn').disabled = false; $('saveBtn').disabled = true;
+  if (SRC.live) {
+    liveT0 = performance.now() / 1000; lastLive = -1;
+    onLiveFrame = (t) => { const tt = t - liveT0; if (tt - lastLive < +$('dt').value) return; lastLive = tt; const c = sampleRegions(); series.push({ t: tt, cols: c, s: spread(c) }); if (series.length % 5 === 0) show(); };
+    status('Analysing live… add the drop now. Press ■ Stop when the colour looks uniform.'); return;
+  }
+  const dt = Math.max(1 / fps(), +$('dt').value);
+  for (let t = t0; t < video.duration - 0.02 && !stopFlag; t += dt) {
+    await seekTo(t); grab();
+    const c = sampleRegions(); series.push({ t: t - t0, cols: c, s: spread(c) });
+    render(); if (series.length % 5 === 0) show(); status(`Analysing… t = ${(t - t0).toFixed(1)} s`);
+  }
+  done();
+};
+$('stopBtn').onclick = () => { stopFlag = true; if (SRC.live) { onLiveFrame = null; done(); } };
+function done() { $('runBtn').disabled = false; $('stopBtn').disabled = true; show(); if (series.length > 3) { $('saveBtn').disabled = false; $('csvBtn').disabled = false; setStep(6, STEPS); status(mixTime() !== null ? `✅ Mixing time ${mixTime().toFixed(2)} s. Label the stirring speed and save the trial.` : '✅ Analysed. The colour never stayed below the threshold: try a longer video or a higher threshold.'); } }
+function filtered() {
+  // running median of 5 readings removes one- or two-reading spikes
+  if (!$('med').checked) return series.map((p) => p.s);
+  return series.map((_, i) => { const w = series.slice(Math.max(0, i - 2), i + 3).map((q) => q.s).filter((v) => v !== null).sort((a, b) => a - b); return w.length ? w[Math.floor(w.length / 2)] : null; });
+}
+function mixTime() {
+  const S = filtered(), thr = +$('thr').value, hold = +$('hold').value, end = series.length ? series.at(-1).t : 0;
+  // clear water before the dye arrives also looks uniform, so only search after the biggest difference
+  let iPeak = 0; S.forEach((v, i) => { if (v !== null && v > (S[iPeak] ?? -1)) iPeak = i; });
+  for (let i = iPeak; i < series.length; i++) {
+    if (S[i] === null || S[i] >= thr) continue;
+    if (series[i].t + hold > end + 1e-9) return null;
+    let ok = true; for (let j = i; j < series.length && series[j].t <= series[i].t + hold + 1e-9; j++) if (S[j] === null || S[j] >= thr) { ok = false; break; }
+    if (ok) return series[i].t;
+  }
+  return null;
+}
+['thr', 'hold', 'med'].forEach((k) => $(k).onchange = () => { show(); if (series.length > 3) status(mixTime() !== null ? `Mixing time with this rule: ${mixTime().toFixed(2)} s.` : 'With this rule the colour never became uniform.'); });
+function show() {
+  const v = series.filter((p) => p.s !== null), mt = mixTime();
+  $('mixOut').textContent = mt !== null ? `${mt.toFixed(2)} s` : (series.length ? 'not reached' : '—');
+  $('startOut').textContent = v.length ? fmt(Math.max(...filtered().filter((x) => x !== null)), 1) : '—';
+  $('endOut').textContent = v.length ? fmt(v.at(-1).s, 1) : '—';
+  drawChart($('plot'), { xlab: 't after the drop (s)', ylab: 'colour difference (RGB)', hlines: [{ y: +$('thr').value, label: 'threshold' }], vlines: mt !== null ? [{ x: mt, label: `uniform at ${mt.toFixed(1)} s` }] : [],
+    series: $('med').checked ? [{ pts: series.map((p) => [p.t, p.s]), color: '#B8C4D4', line: true, width: 2 }, { pts: filtered().map((v, i) => [series[i].t, v]), color: '#16325C', line: true, width: 3 }]
+      : [{ pts: series.map((p) => [p.t, p.s]), color: '#16325C', line: true, width: 3 }] });
+  // colour strips
+  const c = $('strip'), g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height);
+  if (series.length && regions.length) {
+    const h = c.height / regions.length, w = c.width / series.length;
+    series.forEach((p, i) => p.cols.forEach((col, k) => { g.fillStyle = col ? rgb(col) : '#fff'; g.fillRect(i * w, k * h, Math.ceil(w) + 1, h - 2); }));
+    regions.forEach((_, k) => { g.fillStyle = PAL[k % 8]; g.fillRect(0, k * h, 8, h - 2); });
+  }
+}
+$('csvBtn').onclick = () => downloadCSV('mixing_trial.csv', ['t_s', 'colour_difference', ...regions.flatMap((_, k) => [`r${k + 1}_R`, `r${k + 1}_G`, `r${k + 1}_B`])],
+  series.map((p) => [p.t.toFixed(3), p.s === null ? '' : p.s.toFixed(2), ...p.cols.flatMap((c) => c ? c.map((v) => v.toFixed(1)) : ['', '', ''])]));
+$('saveBtn').onclick = () => {
+  trials.push({ label: ($('label').value || 'trial').trim(), mt: mixTime(), thr: +$('thr').value, hold: +$('hold').value, regions: regions.length, med: $('med').checked });
+  $('saveBtn').disabled = true; showTrials(); status('💾 Trial saved. Repeat the same stirring speed, or change it and compare.');
+};
+$('clrBtn').onclick = () => { if (confirm('Delete all trials?')) { trials = []; showTrials(); } };
+function showTrials() {
+  table('trialTbl', ['Trial', 'Stirring', 'Mixing time (s)', 'Threshold', 'Hold (s)', 'Regions'], trials.map((t, i) => [i + 1, t.label, t.mt === null ? 'not reached' : fmt(t.mt), t.thr, t.hold, t.regions]));
+  const labels = [...new Set(trials.map((t) => t.label))], bars = [], notes = [];
+  labels.forEach((l, i) => { const v = trials.filter((t) => t.label === l && t.mt !== null).map((t) => t.mt); if (v.length) { bars.push({ label: `${l} (n=${v.length})`, value: mean(v), err: sd(v), color: PAL[(i + 1) % 8] }); notes.push(`${l}: ${fmt(mean(v))} ± ${fmt(sd(v))} s`); } });
+  drawBars($('bars'), bars, 'mixing time (s)');
+  $('cmpNote').innerHTML = (notes.length ? notes.join('<br>') + '<br>' : '') + 'Error bars show ± 1 standard deviation between repeat trials. Keep the same threshold and hold time for every trial.';
+  $('sumBtn').disabled = !trials.length;
+}
+$('sumBtn').onclick = () => downloadCSV('mixing_all_trials.csv', ['trial', 'stirring', 'mixing_time_s', 'threshold', 'hold_s', 'regions', 'spike_filter'], trials.map((t, i) => [i + 1, t.label, t.mt === null ? '' : t.mt.toFixed(3), t.thr, t.hold, t.regions, t.med ? 'on' : 'off']));
+show(); showTrials();
+</script>
+</body>
+</html>
